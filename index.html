@@ -1,71 +1,171 @@
+
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<title>Dashboard de Projeção – Vendas Web + App</title>
+<title>Investidor10 — Dashboard Acompanhamento Diário</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <style>
-  body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  .btn-series.active { background:#4f46e5; color:#fff; border-color:#4f46e5; }
+  :root {
+    --navy:#233d4d;
+    --navy-soft:#4b6e80;
+    --bg-soft:#f5f5f3;
+    --gold:#a38c65;
+    --text:#2f3237;
+    --title:#0c0c0c;
+    --shadow-soft: 0 5px 20.613px 0 rgba(196,213,229,0.5);
+  }
+  html, body { background:#233d4d; color:var(--text); font-family:'Figtree', ui-sans-serif, system-ui, sans-serif; }
+  h1, h2, h3, .font-title { font-family:'Figtree', sans-serif; color:var(--title); }
+  .font-card-title { font-family:'Public Sans', sans-serif; color:var(--text); }
+  .card { background:#fff; border-radius:18px; box-shadow:var(--shadow-soft); }
+  .card-accent { border-bottom: 4px solid var(--navy); }
+  .btn-primary { background:var(--navy); color:#fff; }
+  .btn-primary:hover { background:#18303c; }
+  .btn-series { border:1px solid #cbd5d9; background:#fff; color:var(--navy); padding:.35rem .9rem; border-radius:.6rem; font-weight:500; }
+  .btn-series.active { background:var(--navy); color:#fff; border-color:var(--navy); }
+  .accent-gold { color:var(--gold); }
+  .text-navy { color:var(--navy); }
+  input:focus { outline:none; box-shadow:0 0 0 3px rgba(35,61,77,0.18); border-color:var(--navy); }
+  .shell { background:var(--bg-soft); border-radius:28px; }
 </style>
 </head>
-<body class="bg-slate-100 text-slate-800">
-<div class="max-w-7xl mx-auto p-4 md:p-6">
+<body>
 
-  <header class="mb-6">
-    <h1 class="text-2xl md:text-3xl font-bold text-slate-900">Dashboard de Projeção de Vendas</h1>
-    <p class="text-slate-500 text-sm mt-1">Web · App · Total · Regressão linear múltipla · Previsão 30 dias</p>
-  </header>
-
-  <div id="status" class="mb-4"></div>
-
-  <section id="kpis" class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6"></section>
-
-  <section class="bg-white rounded-xl shadow p-4 mb-6">
-    <div class="flex flex-wrap items-center justify-between mb-3 gap-2">
+<!-- ========== LOGIN ========== -->
+<div id="login-view" class="min-h-screen flex items-center justify-center p-4">
+  <div class="card w-full max-w-sm p-8">
+    <img class="logo-img h-12 mx-auto mb-6 object-contain" alt="Investidor10">
+    <h1 class="text-center text-xl font-bold mb-1">Acesso ao Dashboard</h1>
+    <p class="text-center text-sm mb-6 accent-gold">Informe suas credenciais</p>
+    <form id="login-form" class="space-y-3">
       <div>
-        <h2 class="font-semibold text-lg">Evolução diária e projeção (30 dias)</h2>
-        <p class="text-xs text-slate-500">Inclui histórico, média móvel de 7 dias, tendência linear e intervalo de confiança 95%.</p>
+        <label class="block text-[11px] uppercase tracking-wide text-slate-500 mb-1">Login</label>
+        <input type="text" id="login-user" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" autocomplete="username" required>
       </div>
-      <div id="series-selector" class="flex gap-2 text-sm"></div>
-    </div>
-    <div id="main-chart" style="height:480px;"></div>
-  </section>
+      <div>
+        <label class="block text-[11px] uppercase tracking-wide text-slate-500 mb-1">Senha</label>
+        <input type="password" id="login-pass" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" autocomplete="current-password" required>
+      </div>
+      <div id="login-error" class="hidden text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2"></div>
+      <button type="submit" class="btn-primary w-full rounded-lg py-2.5 text-sm font-semibold">Entrar</button>
+    </form>
+  </div>
+</div>
 
-  <section class="bg-white rounded-xl shadow p-4 mb-6">
-    <h2 class="font-semibold text-lg mb-3">Médias mensais</h2>
-    <div id="monthly-chart" style="height:360px;"></div>
-  </section>
+<!-- ========== DASHBOARD ========== -->
+<div id="dashboard-view" class="hidden min-h-screen p-3 md:p-5">
+  <div class="shell max-w-7xl mx-auto p-4 md:p-8">
 
-  <section class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
-    <div class="bg-white rounded-xl shadow p-4">
-      <h2 class="font-semibold text-lg mb-1">Regressão linear – Vendas (Web)</h2>
-      <p class="text-xs text-slate-500 mb-3">Variáveis explicativas de tráfego e funil web.</p>
-      <div id="reg-web" class="text-sm"></div>
-    </div>
-    <div class="bg-white rounded-xl shadow p-4">
-      <h2 class="font-semibold text-lg mb-1">Regressão linear – Total App</h2>
-      <p class="text-xs text-slate-500 mb-3">Variáveis explicativas do aplicativo.</p>
-      <div id="reg-app" class="text-sm"></div>
-    </div>
-  </section>
+    <header class="mb-6 flex items-center justify-between gap-4 flex-wrap">
+      <div class="flex items-center gap-4">
+        <img class="logo-img h-11 object-contain" alt="Investidor10">
+        <div>
+          <h1 class="text-2xl md:text-3xl font-bold">Dashboard Acompanhamento Diário</h1>
+          <p class="text-sm mt-1 accent-gold">Projeção Web · App · Total</p>
+        </div>
+      </div>
+      <button id="logout-btn" class="text-sm border border-slate-300 rounded-lg px-3 py-1.5 bg-white text-navy hover:bg-slate-50">Sair</button>
+    </header>
 
-  <section class="bg-white rounded-xl shadow p-4 mb-10">
-    <h2 class="font-semibold text-lg mb-1">Previsão personalizada</h2>
-    <p class="text-xs text-slate-500 mb-4">Informe os valores das variáveis explicativas para obter o volume previsto.</p>
-    <form id="predict-form" class="grid grid-cols-1 md:grid-cols-3 gap-3"></form>
-    <div id="predict-output" class="mt-5 grid grid-cols-1 md:grid-cols-3 gap-3"></div>
-  </section>
+    <div id="status" class="mb-4"></div>
 
-  <footer class="text-xs text-slate-400 text-center pb-6">
-    Dados: Google Sheets publicado como CSV · Intervalo excluído 20/01/2026 – 09/02/2026 (falha de coleta).
-  </footer>
+    <section id="kpis" class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6"></section>
+
+    <section class="card p-5 mb-6">
+      <div class="flex flex-wrap items-center justify-between mb-3 gap-2">
+        <div>
+          <h2 class="font-card-title font-bold text-lg">Evolução diária e projeção (30 dias)</h2>
+          <p class="text-xs text-slate-500">Histórico, média móvel 7 dias, tendência linear e intervalo de confiança 95%.</p>
+        </div>
+        <div id="series-selector" class="flex gap-2 text-sm"></div>
+      </div>
+      <div id="main-chart" style="height:480px;"></div>
+    </section>
+
+    <section class="card p-5 mb-6">
+      <h2 class="font-card-title font-bold text-lg mb-3">Médias mensais</h2>
+      <div id="monthly-chart" style="height:360px;"></div>
+    </section>
+
+    <section class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+      <div class="card p-5">
+        <h2 class="font-card-title font-bold text-lg mb-1">Regressão linear – Vendas (Web)</h2>
+        <p class="text-xs text-slate-500 mb-3">Variáveis explicativas de tráfego e funil web.</p>
+        <div id="reg-web" class="text-sm"></div>
+      </div>
+      <div class="card p-5">
+        <h2 class="font-card-title font-bold text-lg mb-1">Regressão linear – Total App</h2>
+        <p class="text-xs text-slate-500 mb-3">Variáveis explicativas do aplicativo.</p>
+        <div id="reg-app" class="text-sm"></div>
+      </div>
+    </section>
+
+    <section class="card p-5 mb-8">
+      <h2 class="font-card-title font-bold text-lg mb-1">Previsão personalizada</h2>
+      <p class="text-xs text-slate-500 mb-4">Informe os valores das variáveis explicativas para obter o volume previsto.</p>
+      <form id="predict-form" class="grid grid-cols-1 md:grid-cols-3 gap-3"></form>
+      <div id="predict-output" class="mt-5 grid grid-cols-1 md:grid-cols-3 gap-3"></div>
+    </section>
+
+    <footer class="text-xs text-slate-500 text-center pb-2">
+      Dados: Google Sheets publicado como CSV · Intervalo excluído 20/01/2026 – 09/02/2026 (falha de coleta).
+    </footer>
+  </div>
 </div>
 
 <script>
-/* ------------ Configuração ------------ */
+/* ------------ Logo embutido ------------ */
+const LOGO_DATA_URI = "data:image/png;base64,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";
+
+/* ------------ Autenticação (client-side) ------------ */
+const AUTH_USER = "investidor10";
+const AUTH_PASS = "FCT2026!";
+const AUTH_KEY  = "in10_auth_v1";
+
+function isAuthed() { return sessionStorage.getItem(AUTH_KEY) === "1"; }
+function setAuthed(v) { v ? sessionStorage.setItem(AUTH_KEY, "1") : sessionStorage.removeItem(AUTH_KEY); }
+function showLogin() {
+  document.getElementById('login-view').classList.remove('hidden');
+  document.getElementById('dashboard-view').classList.add('hidden');
+}
+function showDashboard() {
+  document.getElementById('login-view').classList.add('hidden');
+  document.getElementById('dashboard-view').classList.remove('hidden');
+  if (!window.__dashLoaded) { window.__dashLoaded = true; main(); }
+}
+
+document.querySelectorAll('.logo-img').forEach(img => img.src = LOGO_DATA_URI);
+
+document.getElementById('login-form').addEventListener('submit', e => {
+  e.preventDefault();
+  const u = document.getElementById('login-user').value.trim();
+  const p = document.getElementById('login-pass').value;
+  const errEl = document.getElementById('login-error');
+  if (u === AUTH_USER && p === AUTH_PASS) {
+    setAuthed(true);
+    errEl.classList.add('hidden');
+    showDashboard();
+  } else {
+    errEl.textContent = "Login ou senha incorretos.";
+    errEl.classList.remove('hidden');
+  }
+});
+
+document.getElementById('logout-btn').addEventListener('click', () => {
+  setAuthed(false);
+  document.getElementById('login-form').reset();
+  showLogin();
+});
+
+if (isAuthed()) showDashboard(); else showLogin();
+
+/* ------------ Configuração do dashboard ------------ */
 const CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRIr9w4qrUFvlItjV5jHjDY03Mco-jP2-I7wjQHzFZjBCfI5QUWddPhpXOlBrZjyHfgA0r7fU4qaTW_/pub?gid=670705505&single=true&output=csv";
 
 const EXCLUDE_START = new Date(2026, 0, 20);
@@ -84,7 +184,14 @@ const APP_FEATURES = ["Visit. Únicos App", "Novos usuários App"];
 const WEB_TARGET = "Vendas";
 const APP_TARGET = "Total App";
 
-/* ------------ CSV parser (aceita aspas, vírgulas e \n internos) ------------ */
+/* Paleta de séries */
+const COLORS = {
+  web:   { line:'#4b6e80', fill:'rgba(75,110,128,0.18)',  label:'Vendas Web'     },
+  app:   { line:'#a38c65', fill:'rgba(163,140,101,0.20)', label:'Total App'      },
+  total: { line:'#233d4d', fill:'rgba(35,61,77,0.18)',    label:'Vendas Totais'  }
+};
+
+/* ------------ CSV parser ------------ */
 function parseCSV(text) {
   const rows = []; let row = []; let field = ""; let inQ = false;
   for (let i = 0; i < text.length; i++) {
@@ -106,18 +213,13 @@ function parseCSV(text) {
   if (field.length > 0 || row.length > 0) { row.push(field); rows.push(row); }
   return rows;
 }
-
-/* ------------ Utilidades de cabeçalho ------------ */
 const normHeader = s => String(s).replace(/\s+/g, ' ').trim();
 const looseMatch = s => normHeader(s).toLowerCase().replace(/\s*([()])\s*/g, '$1');
-
 function findColumn(headers, target) {
   const t = looseMatch(target);
   for (let i = 0; i < headers.length; i++) if (looseMatch(headers[i]) === t) return i;
   return -1;
 }
-
-/* ------------ Parser numérico BR ------------ */
 function parseBR(s) {
   if (s === null || s === undefined) return NaN;
   s = String(s).trim();
@@ -132,8 +234,6 @@ function parseBR(s) {
   const n = parseFloat(s);
   return isFinite(n) ? n : NaN;
 }
-
-/* ------------ Parser de data DD/MM(/YYYY) ------------ */
 function parseDate(s, year = BASE_YEAR) {
   if (!s) return null;
   const m = String(s).trim().match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/);
@@ -143,10 +243,9 @@ function parseDate(s, year = BASE_YEAR) {
   if (y < 100) y += 2000;
   return new Date(y, mo, d);
 }
-
 const inExcluded = d => d >= EXCLUDE_START && d <= EXCLUDE_END;
 
-/* ------------ Regressão linear múltipla (equações normais + Gauss) ------------ */
+/* ------------ Regressão linear múltipla ------------ */
 function solveLinearSystem(A, b) {
   const n = A.length;
   const M = A.map((r, i) => r.concat([b[i]]));
@@ -168,7 +267,6 @@ function solveLinearSystem(A, b) {
   }
   return x;
 }
-
 function multipleLinearRegression(X, y) {
   const n = X.length, p = X[0].length, pp = p + 1;
   const Xa = X.map(r => [1, ...r]);
@@ -182,17 +280,15 @@ function multipleLinearRegression(X, y) {
   const beta = solveLinearSystem(XtX, Xty);
   if (!beta) return null;
   const yMean = y.reduce((a,b)=>a+b,0) / n;
-  let ssRes = 0, ssTot = 0; const yhat = new Array(n);
+  let ssRes = 0, ssTot = 0;
   for (let i = 0; i < n; i++) {
     let p2 = 0; for (let j = 0; j < pp; j++) p2 += Xa[i][j] * beta[j];
-    yhat[i] = p2; ssRes += (y[i]-p2)**2; ssTot += (y[i]-yMean)**2;
+    ssRes += (y[i]-p2)**2; ssTot += (y[i]-yMean)**2;
   }
   const r2 = ssTot === 0 ? 1 : 1 - ssRes / ssTot;
   const sigma = Math.sqrt(ssRes / Math.max(1, n - pp));
-  return { intercept: beta[0], coef: beta.slice(1), r2, sigma, yhat, n };
+  return { intercept: beta[0], coef: beta.slice(1), r2, sigma, n };
 }
-
-/* ------------ Regressão linear simples (tendência x tempo) ------------ */
 function simpleLinearRegression(x, y) {
   const n = x.length;
   const mx = x.reduce((a,b)=>a+b,0)/n, my = y.reduce((a,b)=>a+b,0)/n;
@@ -205,8 +301,6 @@ function simpleLinearRegression(x, y) {
   const sigma = Math.sqrt(ssRes / Math.max(1, n - 2));
   return { a, b, r2, sigma };
 }
-
-/* ------------ Auxiliares ------------ */
 function movingAverage(arr, w) {
   const out = new Array(arr.length).fill(null);
   for (let i = 0; i < arr.length; i++) {
@@ -222,13 +316,13 @@ const fmtInt = n => (n == null || !isFinite(n)) ? '—' : Math.round(n).toLocale
 const fmtNum = (n, d=2) => (n == null || !isFinite(n)) ? '—' : Number(n).toLocaleString('pt-BR', {minimumFractionDigits:d, maximumFractionDigits:d});
 
 function showStatus(html, type='info') {
-  const map = {
-    info:    'bg-blue-50 text-blue-800 border-blue-200',
+  const palette = {
+    info:    'bg-white text-slate-700 border-slate-200',
     error:   'bg-red-50 text-red-800 border-red-200',
-    success: 'bg-green-50 text-green-800 border-green-200'
+    success: 'bg-[#f2f6f1] text-[#2d5a2d] border-[#d4e4d4]'
   };
   document.getElementById('status').innerHTML =
-    `<div class="border ${map[type]} rounded-lg px-4 py-2 text-sm">${html}</div>`;
+    `<div class="border ${palette[type]} rounded-lg px-4 py-2 text-sm">${html}</div>`;
 }
 
 /* ------------ Pipeline principal ------------ */
@@ -296,13 +390,14 @@ function render(data) {
 /* ------------ KPIs ------------ */
 function renderKPIs(dates, web, app, total) {
   const series = [
-    { label:'Vendas Web',                color:'text-sky-600',     accent:'bg-sky-50 border-sky-200',     arr: web   },
-    { label:'Total App',                 color:'text-emerald-600', accent:'bg-emerald-50 border-emerald-200', arr: app   },
-    { label:'Vendas Totais (Web + App)', color:'text-indigo-600',  accent:'bg-indigo-50 border-indigo-200', arr: total }
+    { key:'web',   arr: web   },
+    { key:'app',   arr: app   },
+    { key:'total', arr: total }
   ];
   const last = dates[dates.length - 1];
   const el = document.getElementById('kpis');
   el.innerHTML = series.map(s => {
+    const c = COLORS[s.key];
     const n = s.arr.length;
     const last3 = s.arr.slice(-3).reduce((a,b)=>a+b,0) / Math.min(3, n);
     const ma7   = movingAverage(s.arr, 7);
@@ -310,8 +405,8 @@ function renderKPIs(dates, web, app, total) {
     const mVals = s.arr.filter((_,i) => dates[i].getMonth()===last.getMonth() && dates[i].getFullYear()===last.getFullYear());
     const mAvg = mVals.length ? mVals.reduce((a,b)=>a+b,0)/mVals.length : null;
     return `
-      <div class="bg-white rounded-xl shadow p-4 border ${s.accent}">
-        <div class="${s.color} font-semibold text-sm mb-3">${s.label}</div>
+      <div class="card card-accent p-5" style="border-bottom-color:${c.line};">
+        <div class="font-card-title font-bold text-base mb-3" style="color:${c.line}">${c.label}</div>
         <dl class="grid grid-cols-3 gap-2">
           <div><dt class="text-[11px] text-slate-500 uppercase tracking-wide">Últ. 3 dias</dt><dd class="font-bold text-xl">${fmtInt(last3)}</dd></div>
           <div><dt class="text-[11px] text-slate-500 uppercase tracking-wide">MA 7 dias</dt><dd class="font-bold text-xl">${fmtInt(ma7Last)}</dd></div>
@@ -335,13 +430,15 @@ function groupByMonth(dates, values) {
 function renderMonthly(dates, web, app, total) {
   const w = groupByMonth(dates, web), a = groupByMonth(dates, app), t = groupByMonth(dates, total);
   Plotly.newPlot('monthly-chart', [
-    { type:'bar', name:'Web',   x:w.keys, y:w.avgs, marker:{color:'#0ea5e9'} },
-    { type:'bar', name:'App',   x:a.keys, y:a.avgs, marker:{color:'#10b981'} },
-    { type:'bar', name:'Total', x:t.keys, y:t.avgs, marker:{color:'#6366f1'} }
+    { type:'bar', name:'Web',   x:w.keys, y:w.avgs, marker:{color:COLORS.web.line} },
+    { type:'bar', name:'App',   x:a.keys, y:a.avgs, marker:{color:COLORS.app.line} },
+    { type:'bar', name:'Total', x:t.keys, y:t.avgs, marker:{color:COLORS.total.line} }
   ], {
     barmode:'group', margin:{t:10,r:10,b:40,l:60},
     xaxis:{title:'Mês'}, yaxis:{title:'Vendas médias por dia', rangemode:'tozero'},
-    legend:{orientation:'h', y:-0.2}
+    legend:{orientation:'h', y:-0.2},
+    font:{ family:'Figtree, sans-serif', color:'#2f3237' },
+    paper_bgcolor:'#fff', plot_bgcolor:'#fff'
   }, {displaylogo:false, responsive:true});
 }
 
@@ -368,14 +465,14 @@ function renderRegressionPanel(id, reg, features) {
         ${rows}
       </tbody>
     </table>
-    <div class="mt-3 flex items-center justify-between bg-slate-50 rounded-lg px-3 py-2">
+    <div class="mt-3 flex items-center justify-between rounded-lg px-3 py-2" style="background:#f5f5f3;">
       <span class="text-sm text-slate-600">R² (coeficiente de determinação)</span>
-      <span class="font-bold text-indigo-600">${(reg.model.r2*100).toFixed(2)}%</span>
+      <span class="font-bold text-navy">${(reg.model.r2*100).toFixed(2)}%</span>
     </div>
   `;
 }
 
-/* ------------ Formulário de previsão ------------ */
+/* ------------ Previsão personalizada ------------ */
 function renderPredictForm(webReg, appReg) {
   const form = document.getElementById('predict-form');
   const out  = document.getElementById('predict-output');
@@ -383,11 +480,11 @@ function renderPredictForm(webReg, appReg) {
   form.innerHTML = all.map(f => `
     <div>
       <label class="block text-xs text-slate-500 mb-1">${f}</label>
-      <input type="number" step="any" min="0" name="${f}" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300" required>
+      <input type="number" step="any" min="0" name="${f}" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm" required>
     </div>
   `).join('') + `
     <div class="md:col-span-3 flex justify-end mt-1">
-      <button type="submit" class="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 rounded-lg text-sm font-medium">Calcular previsão</button>
+      <button type="submit" class="btn-primary px-5 py-2 rounded-lg text-sm font-semibold">Calcular previsão</button>
     </div>
   `;
   form.addEventListener('submit', e => {
@@ -398,28 +495,23 @@ function renderPredictForm(webReg, appReg) {
     const webPred = webReg.model ? webReg.model.intercept + webVals.reduce((s,v,i)=>s+v*webReg.model.coef[i], 0) : NaN;
     const appPred = appReg.model ? appReg.model.intercept + appVals.reduce((s,v,i)=>s+v*appReg.model.coef[i], 0) : NaN;
     const totalPred = webPred + appPred;
-    out.innerHTML = `
-      <div class="bg-sky-50 border border-sky-200 rounded-xl p-4">
-        <div class="text-sky-700 text-sm">Vendas Web previstas</div>
-        <div class="text-3xl font-bold text-sky-700">${fmtInt(webPred)}</div>
-      </div>
-      <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-4">
-        <div class="text-emerald-700 text-sm">Total App previsto</div>
-        <div class="text-3xl font-bold text-emerald-700">${fmtInt(appPred)}</div>
-      </div>
-      <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-4">
-        <div class="text-indigo-700 text-sm">Vendas Totais (Web + App)</div>
-        <div class="text-3xl font-bold text-indigo-700">${fmtInt(totalPred)}</div>
-      </div>
-    `;
+    const mk = (c, label, val) => `
+      <div class="rounded-xl p-4" style="background:${c.fill}; border:1px solid ${c.line}33;">
+        <div class="text-sm" style="color:${c.line}">${label}</div>
+        <div class="text-3xl font-bold" style="color:${c.line}">${fmtInt(val)}</div>
+      </div>`;
+    out.innerHTML =
+      mk(COLORS.web, 'Vendas Web previstas', webPred) +
+      mk(COLORS.app, 'Total App previsto', appPred) +
+      mk(COLORS.total, 'Vendas Totais (Web + App)', totalPred);
   });
 }
 
-/* ------------ Seletor de séries do gráfico principal ------------ */
+/* ------------ Seletor de séries ------------ */
 function renderSeriesSelector(onChange) {
   const el = document.getElementById('series-selector');
   const opts = [{k:'web',label:'Web'},{k:'app',label:'App'},{k:'total',label:'Total'}];
-  el.innerHTML = opts.map(o => `<button data-key="${o.k}" class="btn-series px-3 py-1 rounded-lg border border-slate-300 bg-white text-slate-600 ${o.k==='total'?'active':''}">${o.label}</button>`).join('');
+  el.innerHTML = opts.map(o => `<button data-key="${o.k}" class="btn-series ${o.k==='total'?'active':''}">${o.label}</button>`).join('');
   el.querySelectorAll('.btn-series').forEach(b => b.addEventListener('click', () => {
     el.querySelectorAll('.btn-series').forEach(x => x.classList.remove('active'));
     b.classList.add('active');
@@ -427,17 +519,14 @@ function renderSeriesSelector(onChange) {
   }));
 }
 
-/* ------------ Gráfico principal: histórico + MA + tendência + previsão + IC ------------ */
+/* ------------ Gráfico principal ------------ */
 function renderMainChart(dates, web, app, total, series) {
-  const styles = {
-    web:   { arr: web,   color:'#0ea5e9', fill:'rgba(14,165,233,0.15)', name:'Vendas Web' },
-    app:   { arr: app,   color:'#10b981', fill:'rgba(16,185,129,0.15)', name:'Total App' },
-    total: { arr: total, color:'#6366f1', fill:'rgba(99,102,241,0.18)', name:'Vendas Totais' }
-  };
-  const s = styles[series];
-  const ma = movingAverage(s.arr, 7);
+  const arrs = { web, app, total };
+  const c = COLORS[series];
+  const arr = arrs[series];
+  const ma = movingAverage(arr, 7);
   const xIdx = dates.map((_, i) => i);
-  const reg = simpleLinearRegression(xIdx, s.arr);
+  const reg = simpleLinearRegression(xIdx, arr);
   const trendY = xIdx.map(i => reg.a + reg.b * i);
 
   const lastDate = dates[dates.length - 1];
@@ -453,25 +542,27 @@ function renderMainChart(dates, web, app, total, series) {
   }
 
   const traces = [
-    { x: dates, y: s.arr, mode:'lines+markers', name: s.name, line:{color:s.color, width:2}, marker:{size:4} },
-    { x: dates, y: ma, mode:'lines', name:'MA 7 dias', line:{color:s.color, width:2, dash:'dot'}, connectgaps:false },
-    { x: dates, y: trendY, mode:'lines', name:'Tendência', line:{color:'#94a3b8', width:2, dash:'dash'} },
+    { x: dates, y: arr, mode:'lines+markers', name: c.label, line:{color:c.line, width:2}, marker:{size:4} },
+    { x: dates, y: ma, mode:'lines', name:'MA 7 dias', line:{color:c.line, width:2, dash:'dot'}, connectgaps:false },
+    { x: dates, y: trendY, mode:'lines', name:'Tendência', line:{color:'#a38c65', width:2, dash:'dash'} },
     { x: fDates, y: fHi, mode:'lines', line:{width:0}, showlegend:false, hoverinfo:'skip' },
-    { x: fDates, y: fLo, mode:'lines', name:'IC 95%', fill:'tonexty', fillcolor:s.fill, line:{width:0}, hoverinfo:'skip' },
-    { x: fDates, y: fY,  mode:'lines', name:'Previsão 30 dias', line:{color:s.color, width:2, dash:'dashdot'} }
+    { x: fDates, y: fLo, mode:'lines', name:'IC 95%', fill:'tonexty', fillcolor:c.fill, line:{width:0}, hoverinfo:'skip' },
+    { x: fDates, y: fY,  mode:'lines', name:'Previsão 30 dias', line:{color:c.line, width:2, dash:'dashdot'} }
   ];
 
   const layout = {
     margin:{t:20, r:10, b:50, l:65},
     xaxis:{ title:'Data', type:'date' },
-    yaxis:{ title: s.name, rangemode:'tozero' },
+    yaxis:{ title: c.label, rangemode:'tozero' },
     legend:{ orientation:'h', y:-0.18 },
     hovermode:'x unified',
+    font:{ family:'Figtree, sans-serif', color:'#2f3237' },
+    paper_bgcolor:'#fff', plot_bgcolor:'#fff',
     shapes:[{
       type:'rect', xref:'x', yref:'paper',
       x0: EXCLUDE_START.toISOString(), x1: EXCLUDE_END.toISOString(),
       y0: 0, y1: 1,
-      fillcolor:'rgba(148,163,184,0.28)', line:{width:0}, layer:'below'
+      fillcolor:'rgba(148,163,184,0.25)', line:{width:0}, layer:'below'
     }],
     annotations:[{
       x: new Date((EXCLUDE_START.getTime() + EXCLUDE_END.getTime()) / 2).toISOString(),
@@ -483,8 +574,7 @@ function renderMainChart(dates, web, app, total, series) {
 
   Plotly.newPlot('main-chart', traces, layout, { displaylogo:false, responsive:true });
 }
-
-main();
 </script>
 </body>
 </html>
+
