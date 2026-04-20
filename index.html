@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Dashboard de Projeção – Vendas Web + App</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+  body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .btn-series.active { background:#4f46e5; color:#fff; border-color:#4f46e5; }
+</style>
+</head>
+<body class="bg-slate-100 text-slate-800">
+<div class="max-w-7xl mx-auto p-4 md:p-6">
+
+  <header class="mb-6">
+    <h1 class="text-2xl md:text-3xl font-bold text-slate-900">Dashboard de Projeção de Vendas</h1>
+    <p class="text-slate-500 text-sm mt-1">Web · App · Total · Regressão linear múltipla · Previsão 30 dias</p>
+  </header>
+
+  <div id="status" class="mb-4"></div>
+
+  <section id="kpis" class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6"></section>
+
+  <section class="bg-white rounded-xl shadow p-4 mb-6">
+    <div class="flex flex-wrap items-center justify-between mb-3 gap-2">
+      <div>
+        <h2 class="font-semibold text-lg">Evolução diária e projeção (30 dias)</h2>
+        <p class="text-xs text-slate-500">Inclui histórico, média móvel de 7 dias, tendência linear e intervalo de confiança 95%.</p>
+      </div>
+      <div id="series-selector" class="flex gap-2 text-sm"></div>
+    </div>
+    <div id="main-chart" style="height:480px;"></div>
+  </section>
+
+  <section class="bg-white rounded-xl shadow p-4 mb-6">
+    <h2 class="font-semibold text-lg mb-3">Médias mensais</h2>
+    <div id="monthly-chart" style="height:360px;"></div>
+  </section>
+
+  <section class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+    <div class="bg-white rounded-xl shadow p-4">
+      <h2 class="font-semibold text-lg mb-1">Regressão linear – Vendas (Web)</h2>
+      <p class="text-xs text-slate-500 mb-3">Variáveis explicativas de tráfego e funil web.</p>
+      <div id="reg-web" class="text-sm"></div>
+    </div>
+    <div class="bg-white rounded-xl shadow p-4">
+      <h2 class="font-semibold text-lg mb-1">Regressão linear – Total App</h2>
+      <p class="text-xs text-slate-500 mb-3">Variáveis explicativas do aplicativo.</p>
+      <div id="reg-app" class="text-sm"></div>
+    </div>
+  </section>
+
+  <section class="bg-white rounded-xl shadow p-4 mb-10">
+    <h2 class="font-semibold text-lg mb-1">Previsão personalizada</h2>
+    <p class="text-xs text-slate-500 mb-4">Informe os valores das variáveis explicativas para obter o volume previsto.</p>
+    <form id="predict-form" class="grid grid-cols-1 md:grid-cols-3 gap-3"></form>
+    <div id="predict-output" class="mt-5 grid grid-cols-1 md:grid-cols-3 gap-3"></div>
+  </section>
+
+  <footer class="text-xs text-slate-400 text-center pb-6">
+    Dados: Google Sheets publicado como CSV · Intervalo excluído 20/01/2026 – 09/02/2026 (falha de coleta).
+  </footer>
+</div>
+
+<script>
+/* ------------ Configuração ------------ */
+const CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRIr9w4qrUFvlItjV5jHjDY03Mco-jP2-I7wjQHzFZjBCfI5QUWddPhpXOlBrZjyHfgA0r7fU4qaTW_/pub?gid=670705505&single=true&output=csv";
+
+const EXCLUDE_START = new Date(2026, 0, 20);
+const EXCLUDE_END   = new Date(2026, 1, 9);
+const BASE_YEAR     = 2026;
+const FORECAST_DAYS = 30;
+
+const WEB_FEATURES = [
+  "Visitantes (únicos)",
+  "Cadastros (dia)",
+  "Visitantes LP (únicos)",
+  "Visitantes Dados Pessoais (P-1A) - V2",
+  "Visitantes Pagamento (P-1A) - V2"
+];
+const APP_FEATURES = ["Visit. Únicos App", "Novos usuários App"];
+const WEB_TARGET = "Vendas";
+const APP_TARGET = "Total App";
+
+/* ------------ CSV parser (aceita aspas, vírgulas e \n internos) ------------ */
+function parseCSV(text) {
+  const rows = []; let row = []; let field = ""; let inQ = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inQ) {
+      if (c === '"') { if (text[i+1] === '"') { field += '"'; i++; } else { inQ = false; } }
+      else field += c;
+    } else {
+      if (c === '"') inQ = true;
+      else if (c === ',') { row.push(field); field = ""; }
+      else if (c === '\n' || c === '\r') {
+        if (c === '\r' && text[i+1] === '\n') i++;
+        row.push(field); field = "";
+        if (row.length > 1 || row[0] !== "") rows.push(row);
+        row = [];
+      } else field += c;
+    }
+  }
+  if (field.length > 0 || row.length > 0) { row.push(field); rows.push(row); }
+  return rows;
+}
+
+/* ------------ Utilidades de cabeçalho ------------ */
+const normHeader = s => String(s).replace(/\s+/g, ' ').trim();
+const looseMatch = s => normHeader(s).toLowerCase().replace(/\s*([()])\s*/g, '$1');
+
+function findColumn(headers, target) {
+  const t = looseMatch(target);
+  for (let i = 0; i < headers.length; i++) if (looseMatch(headers[i]) === t) return i;
+  return -1;
+}
+
+/* ------------ Parser numérico BR ------------ */
+function parseBR(s) {
+  if (s === null || s === undefined) return NaN;
+  s = String(s).trim();
+  if (s === "") return NaN;
+  s = s.replace(/%/g, "").trim();
+  if (s.includes(".") && s.includes(",")) s = s.replace(/\./g, "").replace(",", ".");
+  else if (s.includes(",")) s = s.replace(",", ".");
+  else if (s.includes(".")) {
+    const parts = s.split(".");
+    if (parts.length > 1 && parts[parts.length - 1].length === 3) s = parts.join("");
+  }
+  const n = parseFloat(s);
+  return isFinite(n) ? n : NaN;
+}
+
+/* ------------ Parser de data DD/MM(/YYYY) ------------ */
+function parseDate(s, year = BASE_YEAR) {
+  if (!s) return null;
+  const m = String(s).trim().match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/);
+  if (!m) return null;
+  const d = parseInt(m[1], 10), mo = parseInt(m[2], 10) - 1;
+  let y = m[3] ? parseInt(m[3], 10) : year;
+  if (y < 100) y += 2000;
+  return new Date(y, mo, d);
+}
+
+const inExcluded = d => d >= EXCLUDE_START && d <= EXCLUDE_END;
+
+/* ------------ Regressão linear múltipla (equações normais + Gauss) ------------ */
+function solveLinearSystem(A, b) {
+  const n = A.length;
+  const M = A.map((r, i) => r.concat([b[i]]));
+  for (let i = 0; i < n; i++) {
+    let maxR = i;
+    for (let k = i+1; k < n; k++) if (Math.abs(M[k][i]) > Math.abs(M[maxR][i])) maxR = k;
+    if (maxR !== i) [M[i], M[maxR]] = [M[maxR], M[i]];
+    if (Math.abs(M[i][i]) < 1e-12) return null;
+    for (let k = i+1; k < n; k++) {
+      const f = M[k][i] / M[i][i];
+      for (let j = i; j <= n; j++) M[k][j] -= f * M[i][j];
+    }
+  }
+  const x = new Array(n);
+  for (let i = n-1; i >= 0; i--) {
+    let s = M[i][n];
+    for (let j = i+1; j < n; j++) s -= M[i][j] * x[j];
+    x[i] = s / M[i][i];
+  }
+  return x;
+}
+
+function multipleLinearRegression(X, y) {
+  const n = X.length, p = X[0].length, pp = p + 1;
+  const Xa = X.map(r => [1, ...r]);
+  const XtX = Array.from({length: pp}, () => new Array(pp).fill(0));
+  const Xty = new Array(pp).fill(0);
+  for (let i = 0; i < n; i++)
+    for (let j = 0; j < pp; j++) {
+      Xty[j] += Xa[i][j] * y[i];
+      for (let k = 0; k < pp; k++) XtX[j][k] += Xa[i][j] * Xa[i][k];
+    }
+  const beta = solveLinearSystem(XtX, Xty);
+  if (!beta) return null;
+  const yMean = y.reduce((a,b)=>a+b,0) / n;
+  let ssRes = 0, ssTot = 0; const yhat = new Array(n);
+  for (let i = 0; i < n; i++) {
+    let p2 = 0; for (let j = 0; j < pp; j++) p2 += Xa[i][j] * beta[j];
+    yhat[i] = p2; ssRes += (y[i]-p2)**2; ssTot += (y[i]-yMean)**2;
+  }
+  const r2 = ssTot === 0 ? 1 : 1 - ssRes / ssTot;
+  const sigma = Math.sqrt(ssRes / Math.max(1, n - pp));
+  return { intercept: beta[0], coef: beta.slice(1), r2, sigma, yhat, n };
+}
+
+/* ------------ Regressão linear simples (tendência x tempo) ------------ */
+function simpleLinearRegression(x, y) {
+  const n = x.length;
+  const mx = x.reduce((a,b)=>a+b,0)/n, my = y.reduce((a,b)=>a+b,0)/n;
+  let num = 0, den = 0;
+  for (let i = 0; i < n; i++) { num += (x[i]-mx)*(y[i]-my); den += (x[i]-mx)**2; }
+  const b = den ? num/den : 0, a = my - b*mx;
+  let ssRes = 0, ssTot = 0;
+  for (let i = 0; i < n; i++) { const yh = a + b*x[i]; ssRes += (y[i]-yh)**2; ssTot += (y[i]-my)**2; }
+  const r2 = ssTot ? 1 - ssRes/ssTot : 1;
+  const sigma = Math.sqrt(ssRes / Math.max(1, n - 2));
+  return { a, b, r2, sigma };
+}
+
+/* ------------ Auxiliares ------------ */
+function movingAverage(arr, w) {
+  const out = new Array(arr.length).fill(null);
+  for (let i = 0; i < arr.length; i++) {
+    if (i + 1 >= w) {
+      let s = 0, c = 0;
+      for (let k = i - w + 1; k <= i; k++) if (arr[k] != null && isFinite(arr[k])) { s += arr[k]; c++; }
+      if (c > 0) out[i] = s / c;
+    }
+  }
+  return out;
+}
+const fmtInt = n => (n == null || !isFinite(n)) ? '—' : Math.round(n).toLocaleString('pt-BR');
+const fmtNum = (n, d=2) => (n == null || !isFinite(n)) ? '—' : Number(n).toLocaleString('pt-BR', {minimumFractionDigits:d, maximumFractionDigits:d});
+
+function showStatus(html, type='info') {
+  const map = {
+    info:    'bg-blue-50 text-blue-800 border-blue-200',
+    error:   'bg-red-50 text-red-800 border-red-200',
+    success: 'bg-green-50 text-green-800 border-green-200'
+  };
+  document.getElementById('status').innerHTML =
+    `<div class="border ${map[type]} rounded-lg px-4 py-2 text-sm">${html}</div>`;
+}
+
+/* ------------ Pipeline principal ------------ */
+async function main() {
+  showStatus('Carregando dados da planilha...');
+  let text;
+  try {
+    const res = await fetch(CSV_URL, { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    text = await res.text();
+  } catch (e) {
+    showStatus(`Falha ao carregar os dados: ${e.message}. Verifique se a planilha está publicada como CSV e se há conexão com a internet.`, 'error');
+    return;
+  }
+
+  const rows = parseCSV(text);
+  if (rows.length < 2) { showStatus('Planilha vazia ou sem linhas de dados.', 'error'); return; }
+  const headers = rows[0].map(normHeader);
+
+  const wanted = [WEB_TARGET, APP_TARGET, ...WEB_FEATURES, ...APP_FEATURES, "Data"];
+  const colIdx = {}; const missing = [];
+  wanted.forEach(c => { const i = findColumn(headers, c); if (i < 0) missing.push(c); else colIdx[c] = i; });
+  if (missing.length) { showStatus(`Colunas não encontradas na planilha: <strong>${missing.join(' · ')}</strong>`, 'error'); return; }
+
+  const records = [];
+  for (let r = 1; r < rows.length; r++) {
+    const row = rows[r];
+    if (!row || row.every(v => !v || String(v).trim() === '')) continue;
+    const d = parseDate(row[colIdx["Data"]]);
+    if (!d) continue;
+    const rec = { date: d };
+    wanted.forEach(c => { if (c !== 'Data') rec[c] = parseBR(row[colIdx[c]]); });
+    if (!isFinite(rec[WEB_TARGET]) || !isFinite(rec[APP_TARGET])) continue;
+    records.push(rec);
+  }
+
+  const excluded = records.filter(r => inExcluded(r.date)).length;
+  const data = records.filter(r => !inExcluded(r.date)).sort((a,b) => a.date - b.date);
+  if (data.length < 5) { showStatus(`Dados insuficientes após limpeza: ${data.length} linhas utilizáveis.`, 'error'); return; }
+
+  showStatus(`<strong>${data.length}</strong> dias utilizáveis · ${excluded} dias excluídos do intervalo 20/01 – 09/02/2026.`, 'success');
+  render(data);
+}
+
+function render(data) {
+  const dates = data.map(r => r.date);
+  const web   = data.map(r => r[WEB_TARGET]);
+  const app   = data.map(r => r[APP_TARGET]);
+  const total = web.map((w,i) => w + app[i]);
+
+  renderKPIs(dates, web, app, total);
+  renderMonthly(dates, web, app, total);
+
+  const webReg = trainRegression(data, WEB_FEATURES, WEB_TARGET);
+  const appReg = trainRegression(data, APP_FEATURES, APP_TARGET);
+  renderRegressionPanel('reg-web', webReg, WEB_FEATURES);
+  renderRegressionPanel('reg-app', appReg, APP_FEATURES);
+  renderPredictForm(webReg, appReg);
+
+  let currentSeries = 'total';
+  renderSeriesSelector(sel => { currentSeries = sel; renderMainChart(dates, web, app, total, currentSeries); });
+  renderMainChart(dates, web, app, total, currentSeries);
+}
+
+/* ------------ KPIs ------------ */
+function renderKPIs(dates, web, app, total) {
+  const series = [
+    { label:'Vendas Web',                color:'text-sky-600',     accent:'bg-sky-50 border-sky-200',     arr: web   },
+    { label:'Total App',                 color:'text-emerald-600', accent:'bg-emerald-50 border-emerald-200', arr: app   },
+    { label:'Vendas Totais (Web + App)', color:'text-indigo-600',  accent:'bg-indigo-50 border-indigo-200', arr: total }
+  ];
+  const last = dates[dates.length - 1];
+  const el = document.getElementById('kpis');
+  el.innerHTML = series.map(s => {
+    const n = s.arr.length;
+    const last3 = s.arr.slice(-3).reduce((a,b)=>a+b,0) / Math.min(3, n);
+    const ma7   = movingAverage(s.arr, 7);
+    const ma7Last = ma7[ma7.length - 1];
+    const mVals = s.arr.filter((_,i) => dates[i].getMonth()===last.getMonth() && dates[i].getFullYear()===last.getFullYear());
+    const mAvg = mVals.length ? mVals.reduce((a,b)=>a+b,0)/mVals.length : null;
+    return `
+      <div class="bg-white rounded-xl shadow p-4 border ${s.accent}">
+        <div class="${s.color} font-semibold text-sm mb-3">${s.label}</div>
+        <dl class="grid grid-cols-3 gap-2">
+          <div><dt class="text-[11px] text-slate-500 uppercase tracking-wide">Últ. 3 dias</dt><dd class="font-bold text-xl">${fmtInt(last3)}</dd></div>
+          <div><dt class="text-[11px] text-slate-500 uppercase tracking-wide">MA 7 dias</dt><dd class="font-bold text-xl">${fmtInt(ma7Last)}</dd></div>
+          <div><dt class="text-[11px] text-slate-500 uppercase tracking-wide">Média mês</dt><dd class="font-bold text-xl">${fmtInt(mAvg)}</dd></div>
+        </dl>
+      </div>`;
+  }).join('');
+}
+
+/* ------------ Gráfico mensal ------------ */
+function groupByMonth(dates, values) {
+  const map = new Map();
+  for (let i = 0; i < dates.length; i++) {
+    const k = dates[i].getFullYear() + '-' + String(dates[i].getMonth()+1).padStart(2,'0');
+    if (!map.has(k)) map.set(k, []);
+    map.get(k).push(values[i]);
+  }
+  const keys = [...map.keys()].sort();
+  return { keys, avgs: keys.map(k => map.get(k).reduce((a,b)=>a+b,0)/map.get(k).length) };
+}
+function renderMonthly(dates, web, app, total) {
+  const w = groupByMonth(dates, web), a = groupByMonth(dates, app), t = groupByMonth(dates, total);
+  Plotly.newPlot('monthly-chart', [
+    { type:'bar', name:'Web',   x:w.keys, y:w.avgs, marker:{color:'#0ea5e9'} },
+    { type:'bar', name:'App',   x:a.keys, y:a.avgs, marker:{color:'#10b981'} },
+    { type:'bar', name:'Total', x:t.keys, y:t.avgs, marker:{color:'#6366f1'} }
+  ], {
+    barmode:'group', margin:{t:10,r:10,b:40,l:60},
+    xaxis:{title:'Mês'}, yaxis:{title:'Vendas médias por dia', rangemode:'tozero'},
+    legend:{orientation:'h', y:-0.2}
+  }, {displaylogo:false, responsive:true});
+}
+
+/* ------------ Regressão ------------ */
+function trainRegression(data, features, target) {
+  const valid = data.filter(r => features.every(f => isFinite(r[f])) && isFinite(r[target]));
+  const X = valid.map(r => features.map(f => r[f]));
+  const y = valid.map(r => r[target]);
+  const model = X.length ? multipleLinearRegression(X, y) : null;
+  return { model, features, target, n: valid.length };
+}
+function renderRegressionPanel(id, reg, features) {
+  const el = document.getElementById(id);
+  if (!reg.model) { el.innerHTML = '<p class="text-red-600">Não foi possível ajustar o modelo (matriz singular ou poucos dados).</p>'; return; }
+  const rows = features.map((f, i) =>
+    `<tr class="border-b last:border-0"><td class="py-1.5 pr-2">${f}</td><td class="text-right font-mono">${fmtNum(reg.model.coef[i], 6)}</td></tr>`
+  ).join('');
+  el.innerHTML = `
+    <div class="mb-3 text-xs text-slate-500">n = ${reg.n} observações</div>
+    <table class="w-full text-sm">
+      <thead><tr class="border-b text-slate-500 text-xs uppercase tracking-wide"><th class="text-left py-1">Variável</th><th class="text-right">Coeficiente</th></tr></thead>
+      <tbody>
+        <tr class="border-b"><td class="py-1.5 pr-2 italic text-slate-600">Intercepto</td><td class="text-right font-mono">${fmtNum(reg.model.intercept, 4)}</td></tr>
+        ${rows}
+      </tbody>
+    </table>
+    <div class="mt-3 flex items-center justify-between bg-slate-50 rounded-lg px-3 py-2">
+      <span class="text-sm text-slate-600">R² (coeficiente de determinação)</span>
+      <span class="font-bold text-indigo-600">${(reg.model.r2*100).toFixed(2)}%</span>
+    </div>
+  `;
+}
+
+/* ------------ Formulário de previsão ------------ */
+function renderPredictForm(webReg, appReg) {
+  const form = document.getElementById('predict-form');
+  const out  = document.getElementById('predict-output');
+  const all = [...WEB_FEATURES, ...APP_FEATURES];
+  form.innerHTML = all.map(f => `
+    <div>
+      <label class="block text-xs text-slate-500 mb-1">${f}</label>
+      <input type="number" step="any" min="0" name="${f}" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300" required>
+    </div>
+  `).join('') + `
+    <div class="md:col-span-3 flex justify-end mt-1">
+      <button type="submit" class="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 rounded-lg text-sm font-medium">Calcular previsão</button>
+    </div>
+  `;
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const webVals = WEB_FEATURES.map(f => parseFloat(fd.get(f)));
+    const appVals = APP_FEATURES.map(f => parseFloat(fd.get(f)));
+    const webPred = webReg.model ? webReg.model.intercept + webVals.reduce((s,v,i)=>s+v*webReg.model.coef[i], 0) : NaN;
+    const appPred = appReg.model ? appReg.model.intercept + appVals.reduce((s,v,i)=>s+v*appReg.model.coef[i], 0) : NaN;
+    const totalPred = webPred + appPred;
+    out.innerHTML = `
+      <div class="bg-sky-50 border border-sky-200 rounded-xl p-4">
+        <div class="text-sky-700 text-sm">Vendas Web previstas</div>
+        <div class="text-3xl font-bold text-sky-700">${fmtInt(webPred)}</div>
+      </div>
+      <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-4">
+        <div class="text-emerald-700 text-sm">Total App previsto</div>
+        <div class="text-3xl font-bold text-emerald-700">${fmtInt(appPred)}</div>
+      </div>
+      <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-4">
+        <div class="text-indigo-700 text-sm">Vendas Totais (Web + App)</div>
+        <div class="text-3xl font-bold text-indigo-700">${fmtInt(totalPred)}</div>
+      </div>
+    `;
+  });
+}
+
+/* ------------ Seletor de séries do gráfico principal ------------ */
+function renderSeriesSelector(onChange) {
+  const el = document.getElementById('series-selector');
+  const opts = [{k:'web',label:'Web'},{k:'app',label:'App'},{k:'total',label:'Total'}];
+  el.innerHTML = opts.map(o => `<button data-key="${o.k}" class="btn-series px-3 py-1 rounded-lg border border-slate-300 bg-white text-slate-600 ${o.k==='total'?'active':''}">${o.label}</button>`).join('');
+  el.querySelectorAll('.btn-series').forEach(b => b.addEventListener('click', () => {
+    el.querySelectorAll('.btn-series').forEach(x => x.classList.remove('active'));
+    b.classList.add('active');
+    onChange(b.dataset.key);
+  }));
+}
+
+/* ------------ Gráfico principal: histórico + MA + tendência + previsão + IC ------------ */
+function renderMainChart(dates, web, app, total, series) {
+  const styles = {
+    web:   { arr: web,   color:'#0ea5e9', fill:'rgba(14,165,233,0.15)', name:'Vendas Web' },
+    app:   { arr: app,   color:'#10b981', fill:'rgba(16,185,129,0.15)', name:'Total App' },
+    total: { arr: total, color:'#6366f1', fill:'rgba(99,102,241,0.18)', name:'Vendas Totais' }
+  };
+  const s = styles[series];
+  const ma = movingAverage(s.arr, 7);
+  const xIdx = dates.map((_, i) => i);
+  const reg = simpleLinearRegression(xIdx, s.arr);
+  const trendY = xIdx.map(i => reg.a + reg.b * i);
+
+  const lastDate = dates[dates.length - 1];
+  const fDates = [], fY = [], fLo = [], fHi = [];
+  const z = 1.96;
+  for (let k = 1; k <= FORECAST_DAYS; k++) {
+    const d = new Date(lastDate); d.setDate(d.getDate() + k);
+    const idx = dates.length - 1 + k;
+    const yhat = reg.a + reg.b * idx;
+    fDates.push(d); fY.push(yhat);
+    fLo.push(Math.max(0, yhat - z * reg.sigma));
+    fHi.push(yhat + z * reg.sigma);
+  }
+
+  const traces = [
+    { x: dates, y: s.arr, mode:'lines+markers', name: s.name, line:{color:s.color, width:2}, marker:{size:4} },
+    { x: dates, y: ma, mode:'lines', name:'MA 7 dias', line:{color:s.color, width:2, dash:'dot'}, connectgaps:false },
+    { x: dates, y: trendY, mode:'lines', name:'Tendência', line:{color:'#94a3b8', width:2, dash:'dash'} },
+    { x: fDates, y: fHi, mode:'lines', line:{width:0}, showlegend:false, hoverinfo:'skip' },
+    { x: fDates, y: fLo, mode:'lines', name:'IC 95%', fill:'tonexty', fillcolor:s.fill, line:{width:0}, hoverinfo:'skip' },
+    { x: fDates, y: fY,  mode:'lines', name:'Previsão 30 dias', line:{color:s.color, width:2, dash:'dashdot'} }
+  ];
+
+  const layout = {
+    margin:{t:20, r:10, b:50, l:65},
+    xaxis:{ title:'Data', type:'date' },
+    yaxis:{ title: s.name, rangemode:'tozero' },
+    legend:{ orientation:'h', y:-0.18 },
+    hovermode:'x unified',
+    shapes:[{
+      type:'rect', xref:'x', yref:'paper',
+      x0: EXCLUDE_START.toISOString(), x1: EXCLUDE_END.toISOString(),
+      y0: 0, y1: 1,
+      fillcolor:'rgba(148,163,184,0.28)', line:{width:0}, layer:'below'
+    }],
+    annotations:[{
+      x: new Date((EXCLUDE_START.getTime() + EXCLUDE_END.getTime()) / 2).toISOString(),
+      y: 1.04, yref:'paper', xref:'x',
+      text:'Dados excluídos (20/01 – 09/02)', showarrow:false,
+      font:{ size:11, color:'#64748b' }
+    }]
+  };
+
+  Plotly.newPlot('main-chart', traces, layout, { displaylogo:false, responsive:true });
+}
+
+main();
+</script>
+</body>
+</html>
