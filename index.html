@@ -106,11 +106,19 @@
       </div>
     </section>
 
-    <section class="card p-5 mb-8">
-      <h2 class="font-card-title font-bold text-lg mb-1">Previsão personalizada</h2>
-      <p class="text-xs text-slate-500 mb-4">Informe os valores das variáveis explicativas para obter o volume previsto.</p>
-      <form id="predict-form" class="grid grid-cols-1 md:grid-cols-3 gap-3"></form>
-      <div id="predict-output" class="mt-5 grid grid-cols-1 md:grid-cols-3 gap-3"></div>
+    <section class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
+      <div class="card p-5">
+        <h2 class="font-card-title font-bold text-lg mb-1">Previsão personalizada – Web</h2>
+        <p class="text-xs text-slate-500 mb-4">Informe os valores das variáveis explicativas de tráfego/funil web.</p>
+        <form id="predict-form-web" class="grid grid-cols-1 md:grid-cols-2 gap-3"></form>
+        <div id="predict-output-web" class="mt-5"></div>
+      </div>
+      <div class="card p-5">
+        <h2 class="font-card-title font-bold text-lg mb-1">Previsão personalizada – App (Mobile)</h2>
+        <p class="text-xs text-slate-500 mb-4">Informe os valores das variáveis explicativas do aplicativo.</p>
+        <form id="predict-form-app" class="grid grid-cols-1 md:grid-cols-2 gap-3"></form>
+        <div id="predict-output-app" class="mt-5"></div>
+      </div>
     </section>
 
     <footer class="text-xs text-slate-500 text-center pb-2">
@@ -473,37 +481,46 @@ function renderRegressionPanel(id, reg, features) {
 }
 
 /* ------------ Previsão personalizada ------------ */
-function renderPredictForm(webReg, appReg) {
-  const form = document.getElementById('predict-form');
-  const out  = document.getElementById('predict-output');
-  const all = [...WEB_FEATURES, ...APP_FEATURES];
-  form.innerHTML = all.map(f => `
+function setupPredictForm({ formId, outputId, features, reg, colorKey, outputLabel }) {
+  const form = document.getElementById(formId);
+  const out  = document.getElementById(outputId);
+  const c    = COLORS[colorKey];
+  form.innerHTML = features.map(f => `
     <div>
       <label class="block text-xs text-slate-500 mb-1">${f}</label>
       <input type="number" step="any" min="0" name="${f}" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm" required>
     </div>
   `).join('') + `
-    <div class="md:col-span-3 flex justify-end mt-1">
+    <div class="md:col-span-2 flex justify-end mt-1">
       <button type="submit" class="btn-primary px-5 py-2 rounded-lg text-sm font-semibold">Calcular previsão</button>
     </div>
   `;
   form.addEventListener('submit', e => {
     e.preventDefault();
+    if (!reg.model) {
+      out.innerHTML = `<div class="text-sm text-red-600">Modelo indisponível (dados insuficientes).</div>`;
+      return;
+    }
     const fd = new FormData(form);
-    const webVals = WEB_FEATURES.map(f => parseFloat(fd.get(f)));
-    const appVals = APP_FEATURES.map(f => parseFloat(fd.get(f)));
-    const webPred = webReg.model ? webReg.model.intercept + webVals.reduce((s,v,i)=>s+v*webReg.model.coef[i], 0) : NaN;
-    const appPred = appReg.model ? appReg.model.intercept + appVals.reduce((s,v,i)=>s+v*appReg.model.coef[i], 0) : NaN;
-    const totalPred = webPred + appPred;
-    const mk = (c, label, val) => `
+    const vals = features.map(f => parseFloat(fd.get(f)));
+    const pred = reg.model.intercept + vals.reduce((s,v,i)=>s+v*reg.model.coef[i], 0);
+    out.innerHTML = `
       <div class="rounded-xl p-4" style="background:${c.fill}; border:1px solid ${c.line}33;">
-        <div class="text-sm" style="color:${c.line}">${label}</div>
-        <div class="text-3xl font-bold" style="color:${c.line}">${fmtInt(val)}</div>
+        <div class="text-sm" style="color:${c.line}">${outputLabel}</div>
+        <div class="text-3xl font-bold" style="color:${c.line}">${fmtInt(pred)}</div>
       </div>`;
-    out.innerHTML =
-      mk(COLORS.web, 'Vendas Web previstas', webPred) +
-      mk(COLORS.app, 'Total App previsto', appPred) +
-      mk(COLORS.total, 'Vendas Totais (Web + App)', totalPred);
+  });
+}
+function renderPredictForm(webReg, appReg) {
+  setupPredictForm({
+    formId:'predict-form-web', outputId:'predict-output-web',
+    features: WEB_FEATURES, reg: webReg, colorKey:'web',
+    outputLabel:'Vendas Web previstas'
+  });
+  setupPredictForm({
+    formId:'predict-form-app', outputId:'predict-output-app',
+    features: APP_FEATURES, reg: appReg, colorKey:'app',
+    outputLabel:'Total App previsto'
   });
 }
 
@@ -577,4 +594,3 @@ function renderMainChart(dates, web, app, total, series) {
 </script>
 </body>
 </html>
-
